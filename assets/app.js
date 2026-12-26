@@ -43,12 +43,11 @@
   const RETRIES = 4;
   const STALL_TIMEOUT_MS = 45000;
   const SAVE_DB_NAME = '/idbfs';
-  // Emscripten mount path used by this Unity player (/idbfs/<hash>): derived
-  // from company/product name, stable for this build. Keeping the exact path
-  // lets "reset save" avoid touching other Unity games hosted on the same
-  // github.io origin.
-  const OWN_SAVE_PREFIX = '/idbfs/ae05d9aa32f40c913ab847dedf84e8cf';
-  const PREFS_RECORD_KEY = `${OWN_SAVE_PREFIX}/PlayerPrefs`;
+  // Unity WebGL stores persistent data under /idbfs/<md5 of the page URL>.
+  // The hash depends on origin + path (localhost != GitHub Pages, and the
+  // page URL differs per deployment), so it is computed at runtime instead of
+  // being hard-coded. Keeping the exact directory also lets "reset save" avoid
+  // touching other Unity games hosted on the same github.io origin.
   const SAVE_STORE_KEY = 'goi-save-v1';
   const SAVE_WARNING_PREFIX = 'malformed save: ';
   const UPP_LONG_STRING = 0x80;
@@ -670,6 +669,91 @@
 
   /* PlayerPrefs binary (UPP / "UnityPrf") codec ------------------------ */
 
+  function md5Hex(input) {
+    const bytes = new TextEncoder().encode(input);
+    const shifts = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+    const constants = new Uint32Array(64);
+    for (let i = 0; i < 64; i += 1) constants[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0;
+    const paddedLength = (((bytes.length + 8) >> 6) + 1) << 6;
+    const buffer = new Uint8Array(paddedLength);
+    buffer.set(bytes);
+    buffer[bytes.length] = 0x80;
+    const view = new DataView(buffer.buffer);
+    const bitLength = bytes.length * 8;
+    view.setUint32(paddedLength - 8, bitLength >>> 0, true);
+    view.setUint32(paddedLength - 4, Math.floor(bitLength / 0x100000000), true);
+    let a0 = 0x67452301;
+    let b0 = 0xefcdab89;
+    let c0 = 0x98badcfe;
+    let d0 = 0x10325476;
+    for (let offset = 0; offset < paddedLength; offset += 64) {
+      const words = new Uint32Array(16);
+      for (let j = 0; j < 16; j += 1) words[j] = view.getUint32(offset + j * 4, true);
+      let a = a0;
+      let b = b0;
+      let c = c0;
+      let d = d0;
+      for (let i = 0; i < 64; i += 1) {
+        let f;
+        let g;
+        if (i < 16) {
+          f = (b & c) | (~b & d);
+          g = i;
+        } else if (i < 32) {
+          f = (d & b) | (~d & c);
+          g = (5 * i + 1) % 16;
+        } else if (i < 48) {
+          f = b ^ c ^ d;
+          g = (3 * i + 5) % 16;
+        } else {
+          f = c ^ (b | ~d);
+          g = (7 * i) % 16;
+        }
+        f = (f + a + constants[i] + words[g]) >>> 0;
+        a = d;
+        d = c;
+        c = b;
+        const shift = shifts[(i >> 4) * 4 + (i % 4)];
+        b = (b + (((f << shift) | (f >>> (32 - shift))) >>> 0)) >>> 0;
+      }
+      a0 = (a0 + a) >>> 0;
+      b0 = (b0 + b) >>> 0;
+      c0 = (c0 + c) >>> 0;
+      d0 = (d0 + d) >>> 0;
+    }
+    const digest = new Uint8Array(16);
+    const digestView = new DataView(digest.buffer);
+    digestView.setUint32(0, a0, true);
+    digestView.setUint32(4, b0, true);
+    digestView.setUint32(8, c0, true);
+    digestView.setUint32(12, d0, true);
+    let hex = '';
+    for (let i = 0; i < 16; i += 1) hex += digest[i].toString(16).padStart(2, '0');
+    return hex;
+  }
+
+  // Unity hashes the page URL (no trailing slash) to isolate persistent data
+  // per hosted game; e.g. https://user.github.io/WebGOI -> /idbfs/<md5>.
+  function computedSavePrefix() {
+    const pageKey = `${window.location.origin}${window.location.pathname}`.replace(/\/+$/, '');
+    return `/idbfs/${md5Hex(pageKey)}`;
+  }
+
+  // Prefer the directory the game already created; fall back to the computed
+  // hash when the database is empty (e.g. IndexedDB was cleared but the
+  // localStorage save survived).
+  function pickSavePrefix(keys) {
+    const computed = computedSavePrefix();
+    const found = [];
+    for (const key of keys) {
+      if (typeof key !== 'string') continue;
+      const match = key.match(/^(\/idbfs\/[0-9a-f]{32})\/PlayerPrefs$/);
+      if (match && !found.includes(match[1])) found.push(match[1]);
+    }
+    if (found.includes(computed)) return computed;
+    return found.length > 0 ? found[0] : computed;
+  }
+
   function decodePlayerPrefs(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const decoder = new TextDecoder('utf-8');
@@ -793,7 +877,10 @@
       db = await openIdbfsForWrite();
       const tx = db.transaction('FILE_DATA', 'readwrite');
       const store = tx.objectStore('FILE_DATA');
-      const record = await idbRequest(store.get(PREFS_RECORD_KEY));
+      const keys = await idbRequest(store.getAllKeys());
+      const savePrefix = pickSavePrefix(keys);
+      const prefsKey = `${savePrefix}/PlayerPrefs`;
+      const record = await idbRequest(store.get(prefsKey));
       const prefs = record && record.contents ? decodePlayerPrefs(toUint8Array(record.contents)) : { header: DEFAULT_UPP_HEADER.slice(), items: [] };
       upsertPref(prefs.items, 'SaveGame0', 'str', stored.xml);
       upsertPref(prefs.items, 'SaveGame1', 'str', stored.xml);
@@ -803,10 +890,10 @@
       if (!record) {
         // Emscripten's IDBFS reconcile() calls timestamp.getTime(): new records
         // must carry a Date (file records written by IDBFS already do).
-        const dirRecord = await idbRequest(store.get(OWN_SAVE_PREFIX));
-        if (!dirRecord) store.put({ timestamp: now, mode: DIR_MODE }, OWN_SAVE_PREFIX);
+        const dirRecord = await idbRequest(store.get(savePrefix));
+        if (!dirRecord) store.put({ timestamp: now, mode: DIR_MODE }, savePrefix);
       }
-      store.put({ timestamp: record && record.timestamp ? record.timestamp : now, mode: FILE_MODE, contents: bytes }, PREFS_RECORD_KEY);
+      store.put({ timestamp: record && record.timestamp ? record.timestamp : now, mode: FILE_MODE, contents: bytes }, prefsKey);
       await new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -1024,7 +1111,8 @@
       const tx = db.transaction('FILE_DATA', 'readwrite');
       const store = tx.objectStore('FILE_DATA');
       const keys = await idbRequest(store.getAllKeys());
-      const ours = keys.filter((key) => typeof key === 'string' && (key === OWN_SAVE_PREFIX || key.startsWith(`${OWN_SAVE_PREFIX}/`)));
+      const savePrefix = pickSavePrefix(keys);
+      const ours = keys.filter((key) => typeof key === 'string' && (key === savePrefix || key.startsWith(`${savePrefix}/`)));
       for (const key of ours) store.delete(key);
       await new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
