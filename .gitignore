@@ -1,0 +1,8 @@
+# Local Windows release of the game (not part of the static site)
+Getting Over It With Bennett Foddy/
+Getting Over It With Bennett Foddy.zip
+
+# Local tooling / logs
+node_modules/
+__pycache__/
+*.log

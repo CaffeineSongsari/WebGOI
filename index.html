@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#120e0a">
+  <title>항아리게임 · Getting Over It (Web)</title>
+  <meta name="description" content="Getting Over It with Bennett Foddy를 브라우저에서 바로 플레이하세요. 진행 상황은 내 브라우저(IndexedDB)에 자동 저장됩니다.">
+  <link rel="icon" type="image/x-icon" href="TemplateData/favicon.ico">
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <main class="stage" id="stage">
+      <canvas id="unity-canvas" tabindex="-1" aria-label="Getting Over It 게임 화면"></canvas>
+
+      <div class="click-hint" id="click-hint" hidden aria-hidden="true">
+        <div class="click-hint__card">
+          <span class="click-hint__dot"></span>
+          <strong id="click-hint-title">화면을 클릭하면 시작됩니다</strong>
+          <span class="click-hint__sub" id="click-hint-sub">마우스로 망치를 움직입니다 · <kbd>Esc</kbd> 로 마우스 잠금 해제</span>
+          <span class="click-hint__tip" id="click-hint-tip">첫 화면 왼쪽 아래 국기는 언어 선택입니다 · <strong>English</strong>(미국 국기)를 권장합니다. 한국어 메뉴는 글꼴이 없어 ■■■로 보일 수 있습니다.</span>
+        </div>
+      </div>
+
+      <div class="hud" id="hud" hidden>
+        <button type="button" class="hud__btn" id="btn-data" title="저장 데이터 및 캐시 관리">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"/></svg>
+          <span>저장 데이터</span>
+        </button>
+        <button type="button" class="hud__btn" id="btn-fullscreen" title="전체 화면 전환">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
+          <span id="btn-fullscreen-label">전체 화면</span>
+        </button>
+      </div>
+    </main>
+
+    <section class="loader" id="loader" aria-live="polite">
+      <svg class="loader__ridge" viewBox="0 0 1440 320" preserveAspectRatio="none" aria-hidden="true">
+        <path class="ridge ridge--far" d="M0 268 L58 250 L102 256 L148 214 L188 226 L232 186 L266 198 L304 158 L342 172 L384 128 L418 150 L454 110 L488 134 L528 96 L566 124 L604 88 L642 112 L690 74 L730 104 L772 66 L814 92 L852 58 L894 86 L938 52 L976 78 L1018 48 L1056 72 L1100 44 L1142 70 L1188 38 L1230 62 L1270 82 L1312 58 L1354 88 L1398 72 L1440 96 L1440 320 L0 320 Z"/>
+        <path class="ridge ridge--near" d="M0 300 L82 282 L142 288 L212 262 L282 274 L352 246 L422 262 L502 232 L562 248 L642 218 L702 236 L782 204 L852 224 L932 192 L1002 212 L1082 182 L1152 204 L1232 176 L1302 198 L1382 172 L1440 190 L1440 320 L0 320 Z"/>
+      </svg>
+
+      <div class="loader__inner">
+        <header class="brand">
+          <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true">
+            <defs>
+              <linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ffd28f"/>
+                <stop offset="1" stop-color="#d97b25"/>
+              </linearGradient>
+            </defs>
+            <circle cx="32" cy="32" r="32" fill="url(#brand-grad)"/>
+            <path d="M38 38 L47 15" stroke="#2a190c" stroke-width="4" stroke-linecap="round"/>
+            <rect x="41" y="9" width="17" height="8" rx="2.5" transform="rotate(24 49.5 13)" fill="#2a190c"/>
+            <path d="M17 37 h30 c0 9.5 -6.5 16 -15 16 s-15 -6.5 -15 -16 z" fill="#2a190c"/>
+            <rect x="14" y="32.5" width="36" height="5.5" rx="2.75" fill="#2a190c"/>
+            <path d="M22 43 c1.5 4.5 5 7.5 9 8" stroke="#ffcf8a" stroke-width="2" stroke-linecap="round" fill="none" opacity=".55"/>
+          </svg>
+          <div class="brand__text">
+            <span class="brand__eyebrow">Getting Over It <span>with Bennett Foddy</span></span>
+            <span class="brand__meta">Web Edition · v1.7</span>
+          </div>
+        </header>
+
+        <main class="loader__main">
+          <div class="hero">
+            <p class="hero__kicker">망치 하나로 산을 오르는 게임</p>
+            <h1 class="hero__title">항아리게임</h1>
+            <p class="hero__desc">브라우저에서 바로 플레이하세요. 진행 상황은 이 브라우저에 자동으로 저장됩니다.</p>
+          </div>
+
+          <div class="panel" id="panel-loading">
+            <div class="panel__head">
+              <p class="phase" id="phase-label">준비 중…</p>
+              <span class="phase__percent" id="stat-percent">0%</span>
+            </div>
+            <div class="bar" id="progressbar" role="progressbar" aria-label="게임 로딩 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="bar__fill" id="bar-fill"></div>
+            </div>
+            <p class="stats" id="stat-detail">&nbsp;</p>
+            <p class="hint" id="phase-hint">첫 방문에는 약 660 MB의 게임 데이터를 내려받아 브라우저 저장소에 보관합니다. 이후 방문부터는 다시 받지 않고 바로 시작됩니다.</p>
+            <p class="mobile-note" id="mobile-note" hidden>터치 기기에서는 마우스 조작이 어려울 수 있습니다. 마우스가 있는 PC에서 플레이하는 것을 권장합니다.</p>
+          </div>
+
+          <div class="panel panel--error" id="panel-error" hidden>
+            <p class="phase phase--error">게임을 불러오지 못했습니다</p>
+            <p class="error-message" id="error-message"></p>
+            <ul class="error-tips">
+              <li>네트워크 연결을 확인한 뒤 다시 시도해 주세요. 이미 받은 조각은 캐시에 남아 있어 이어서 받습니다.</li>
+              <li>Chrome · Edge · Firefox 최신 버전의 데스크톱 브라우저를 권장합니다.</li>
+              <li>메모리나 저장 공간이 부족하면 다른 탭을 닫고 다시 시도해 주세요.</li>
+            </ul>
+            <button type="button" class="btn btn--primary" id="retry-button">다시 시도</button>
+          </div>
+        </main>
+
+        <footer class="loader__footer">
+          <p class="save-note">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.6 2.9 8.2 7 10 4.1-1.8 7-5.4 7-10V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+            진행 상황은 이 브라우저의 저장소에 자동 저장됩니다.
+          </p>
+          <p class="fineprint">비공식 웹 포팅 빌드를 사용하는 팬 호스팅 페이지입니다. Getting Over It with Bennett Foddy © Bennett Foddy. 원본 게임을 보유한 분의 개인용 호스팅을 전제로 합니다.</p>
+        </footer>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <div class="modal" id="modal" hidden>
+      <div class="modal__backdrop" data-close></div>
+      <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal__head">
+          <h2 id="modal-title">저장 데이터 및 캐시</h2>
+          <button type="button" class="modal__x" data-close aria-label="닫기">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="modal__desc">게임 진행 상황은 이 브라우저 저장소에 약 1초마다 자동 저장되며, 다음 실행 때 게임 세이브로 복원됩니다. 게임 데이터(약 660 MB)는 별도 저장소(OPFS)에 보관되어 다시 내려받지 않습니다. 다른 기기나 브라우저와는 공유되지 않습니다.</p>
+        <dl class="facts">
+          <div><dt>세이브</dt><dd id="save-status">확인 중…</dd></div>
+          <div><dt>게임 데이터 캐시</dt><dd id="cache-status">확인 중…</dd></div>
+          <div><dt>사이트 저장공간</dt><dd id="storage-usage">확인 중…</dd></div>
+        </dl>
+        <div class="modal__actions">
+          <button type="button" class="btn btn--danger" id="btn-reset-save">진행 상황 초기화</button>
+          <button type="button" class="btn btn--ghost" id="btn-clear-cache">게임 데이터 캐시 삭제</button>
+        </div>
+        <p class="modal__note" id="modal-note">초기화/삭제 버튼은 한 번 더 눌러야 실행됩니다.</p>
+        <button type="button" class="btn btn--primary modal__done" data-close>닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <noscript>
+    <div class="noscript">이 페이지는 JavaScript와 WebGL이 필요합니다. 브라우저 설정에서 JavaScript를 허용해 주세요.</div>
+  </noscript>
+  <script src="assets/app.js"></script>
+</body>
+</html>
