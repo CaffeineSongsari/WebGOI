@@ -7,7 +7,7 @@
 
 ## 플레이 방법
 
-1. 페이지에 접속하면 첫 방문에 게임 데이터(약 660 MB)를 내려받아 브라우저 저장소(OPFS)에 보관합니다. 두 번째 방문부터는 다시 받지 않고 바로 시작합니다.
+1. 페이지에 접속하면 첫 방문에 게임 데이터(약 660 MB)를 내려받아 브라우저 저장소(OPFS)에 보관합니다. 두 번째 방문부터는 다시 받지 않고 바로 시작합니다. (패치된 빌드로 올리면서 저장소 이름을 `goi-build-v2`로 올렸기 때문에, 이전 버전을 플레이했던 브라우저는 업데이트 후 한 번만 다시 받습니다. 이전 `goi-build-v1` 캐시는 자동 삭제됩니다.)
 2. 준비가 끝나면 게임 화면을 클릭합니다. 첫 화면 왼쪽 아래의 국기는 언어 선택이며, **English(미국 국기, 첫 번째)** 를 권장합니다. 웹 빌드에 한글 글꼴이 없어 한국어 메뉴는 `■■■`처럼 깨집니다. (그래서 페이지에서 Unity가 감지하는 기본 언어를 English로 고정해 두었습니다.)
 3. "What kind of pointer are you using?" 화면에서는 **Mouse**를 선택하세요.
 4. 타이틀 메뉴에서 **New Game** 또는 **Continue**를 누르면 플레이가 시작됩니다. 게임 중 마우스 잠금은 화면을 클릭하면 걸리고, `Esc` 로 풀립니다.
@@ -21,7 +21,7 @@
 
 | 항목 | 저장 위치 | 설명 |
 | --- | --- | --- |
-| 게임 데이터 (약 660 MB) | **OPFS** (`goi-build-v1/GettingOverIt.data`, `.wasm`) | 첫 방문에 34개 조각을 6개씩 병렬로 내려받아 OPFS에 기록한 뒤 하나로 합칩니다. 중간에 실패하면 받은 조각부터 이어받고, 완료 후 임시 조각은 삭제합니다. |
+| 게임 데이터 (약 660 MB) | **OPFS** (`goi-build-v2/GettingOverIt.data`, `.wasm`) | 첫 방문에 34개 조각을 6개씩 병렬로 내려받아 OPFS에 기록한 뒤 하나로 합칩니다. 중간에 실패하면 받은 조각부터 이어받고, 완료 후 임시 조각은 삭제합니다. |
 | 진행 상황(세이브) | **localStorage** (`goi-save-v1`) → 실행 시 **IndexedDB** PlayerPrefs | 아래 "세이브 브리지" 참고. |
 | 설정(언어·마우스/트랙패드·해상도 등) | IndexedDB `/idbfs/<hash>/PlayerPrefs` | 게임(Unity)이 직접 저장합니다. |
 | 기타 | IndexedDB `UnityCache` 등 | Unity 로더가 만드는 빈 캐시. |
@@ -44,10 +44,10 @@ python -m http.server 8080
 # 브라우저에서 http://localhost:8080/ 접속
 ```
 
-빌드 파일이 없을 때 `Build/`·`TemplateData/` 를 다시 받으려면:
+빌드 파일이 없을 때 `Build/`·`TemplateData/` 를 다시 받으려면 (`pip install requests UnityPy` 필요):
 
 ```powershell
-python tools/fetch_upstream_build.py
+python tools/fetch_upstream_build.py   # 업스트림 원본 다운로드 후 patch_build.py 자동 실행
 ```
 
 ## 저장소 구성
@@ -58,13 +58,19 @@ assets/app.css             스타일
 assets/app.js              OPFS 다운로드/병합, 진행률, Unity 부트, 세이브 브리지, 데이터 관리
 Build/                     Unity WebGL 빌드 (조각 분할 + loader.js + framework.js, 약 660 MB)
 TemplateData/              파비콘 등 Unity 템플릿 자산
-tools/fetch_upstream_build.py  Build/ 원본 다운로더
+tools/fetch_upstream_build.py  업스트림 원본 다운로더 (+ 패치 자동 실행)
+tools/patch_build.py       ImpactBlur 흰 사각형 버그 패치 (data.unity3d 수정·재분할)
 .nojekyll                  GitHub Pages Jekyll 비활성화
 ```
 
 ### `Build/` 가 조각으로 나뉜 이유
 
-GitHub는 파일당 100 MB 제한이 있어(권장 50 MB 이하), `GettingOverIt.data`(652 MB)는 32조각, `GettingOverIt.wasm`(39.5 MB)은 2조각으로 나뉘어 있습니다. 페이지가 조각을 OPFS에 내려받아 합친 뒤 file-backed Blob URL로 Unity에 넘깁니다.
+GitHub는 파일당 100 MB 제한이 있어(권장 50 MB 이하), 패치된 `GettingOverIt.data`(653,109,276 B)는 32조각(20,866,662 B × 31 + 마지막 6,242,754 B), `GettingOverIt.wasm`(39.5 MB)은 2조각으로 나뉘어 있습니다. 페이지가 조각을 OPFS에 내려받아 합친 뒤 file-backed Blob URL로 Unity에 넘깁니다.
+
+## 알려진 시각적 제약과 패치
+
+- **망치 타격 시 흰색 사각형 (수정됨)** — 업스트림 WebGL 빌드는 원작의 `Unlit/MotionBlurSprite` 셰이더가 쓰는 5개 임팩트 스프라이트 머티리얼을 텍스처 없는 `Particles/Standard Unlit`(불투명 흰색)으로 갖고 있어, 망치를 부딪칠 때마다 큰 흰 사각형이 그려졌습니다. `tools/patch_build.py` 가 `ImpactSprites` 의 `ImpactBlur` 컴포넌트에서 스프라이트 목록을 비워(5개 → 0개) 이 효과만 끕니다. 스파크·파편·먼지 파티클과 사운드는 그대로 동작합니다.
+- **초반 암반 텍스처가 어색해 보이는 현상 (업스트림 한계)** — 시작 지점 암반의 머티리얼·텍스처(`SydSst11*`, `SydSst13`, `sandstone1` 등)는 PC 원작과 동일한 에셋입니다. 다만 업스트림 WebGL 포트는 원작의 볼류메트릭 포그·라이팅·후처리(색 보정/피사계 심도/모션 블러)를 렌더링하지 못해 하늘은 단색 청록, 암반은 밝고 평평하게 보입니다. 페이지 래퍼에서 복구할 수 없는 빌드 자체의 한계입니다.
 
 ## 배포 (GitHub Pages)
 

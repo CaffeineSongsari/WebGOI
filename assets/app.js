@@ -10,6 +10,10 @@
  *      reject every save), so the SaveState XML is captured from its warning
  *      logs, kept in localStorage and written into the game's PlayerPrefs file
  *      before Unity starts on the next visit.
+ *
+ * The Build/ payload is the upstream WebGL build with one small data patch
+ * (tools/patch_build.py): the ImpactBlur sprites render as opaque white quads
+ * in WebGL, so their sprite list is emptied and the effect is disabled.
  */
 (() => {
   'use strict';
@@ -30,14 +34,19 @@
   /* ------------------------------------------------------------------ */
 
   const BUILD_BASE = new URL('Build/', document.baseURI).href;
-  const STORE_DIR = 'goi-build-v1';
+  // Bump when the Build/ payload changes so returning visitors fetch the new one.
+  // goi-build-v2 = upstream bundle with the broken ImpactBlur sprites disabled
+  // (see tools/patch_build.py); v1 caches are removed automatically.
+  const STORE_DIR = 'goi-build-v2';
+  const LEGACY_STORE_DIRS = ['goi-build-v1'];
   const PARTS_DIR = 'parts';
   const DATA_NAME = 'GettingOverIt.data';
   const WASM_NAME = 'GettingOverIt.wasm';
   const DATA_PARTS = 32;
   const WASM_PARTS = 2;
   const DATA_PART_SIZE = 20866662;
-  const DATA_LAST_SIZE = 5313526;
+  // Patched data container is 653,109,276 bytes: 31 full parts + this tail.
+  const DATA_LAST_SIZE = 6242754;
   const WASM_SIZES = [20866662, 18685878];
   const CONCURRENCY = 6;
   const RETRIES = 4;
@@ -266,7 +275,10 @@
     if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') return null;
     try {
       const root = await navigator.storage.getDirectory();
-      return await root.getDirectoryHandle(STORE_DIR, { create: true });
+      const dir = await root.getDirectoryHandle(STORE_DIR, { create: true });
+      // Drop caches from older builds so they do not keep ~660 MB around.
+      await Promise.all(LEGACY_STORE_DIRS.map((name) => root.removeEntry(name, { recursive: true }).catch(() => {})));
+      return dir;
     } catch (err) {
       console.warn('[GOI] OPFS를 열 수 없습니다.', err);
       return null;
@@ -1127,10 +1139,12 @@
   async function clearDownloadCache() {
     if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
       const root = await navigator.storage.getDirectory();
-      try {
-        await root.removeEntry(STORE_DIR, { recursive: true });
-      } catch (err) {
-        if (!err || err.name !== 'NotFoundError') throw err;
+      for (const name of [STORE_DIR, ...LEGACY_STORE_DIRS]) {
+        try {
+          await root.removeEntry(name, { recursive: true });
+        } catch (err) {
+          if (!err || err.name !== 'NotFoundError') throw err;
+        }
       }
     }
     state.opfsDir = null;

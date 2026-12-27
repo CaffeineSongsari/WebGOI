@@ -3,13 +3,17 @@
 The upstream PC release in this folder is a Windows build and cannot run in a
 browser, so the static site is assembled from the community WebGL build.
 Re-run this script to restore Build/ and TemplateData/ if they are missing.
+It downloads the pristine upstream files, then runs tools/patch_build.py to
+disable the broken ImpactBlur sprites (they render as white quads in WebGL).
 
 Usage: python tools/fetch_upstream_build.py
+Requirements: pip install requests UnityPy
 """
 from __future__ import annotations
 
 import concurrent.futures as cf
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -28,6 +32,7 @@ WASM_PARTS = 2
 DATA_PART_SIZE = 20_866_662
 WASM_PART_SIZES = {1: 20_866_662, 2: 18_685_878}
 DATA_LAST_SIZE = 5_313_526
+PATCHED_LAST_SIZE = 6_242_754
 
 TEMPLATE_FILES = {
     "MemoryProfiler.png": 665,
@@ -108,6 +113,16 @@ def download(rel_url: str, rel_dest: str, expected: int, lock: threading.Lock, s
 
 
 def main() -> int:
+    # The committed Build/ payload is patched (and a previous run may have been
+    # interrupted), so always re-download every data part from scratch. Skipping
+    # same-sized parts could mix patched parts with pristine ones and corrupt
+    # the UnityWebData container.
+    old_parts = list((ROOT / "Build").glob("GettingOverIt.data.part*"))
+    if old_parts:
+        print(f"Removing {len(old_parts)} existing Build/GettingOverIt.data.part* ...", flush=True)
+        for part in old_parts:
+            part.unlink()
+
     files = manifest()
     total = sum(f[2] for f in files)
     state = {"done": 0, "bytes": 0, "errors": 0}
@@ -140,7 +155,11 @@ def main() -> int:
                 print(f"FAILED: {exc}", flush=True)
     elapsed = time.time() - t0
     print(f"finished in {elapsed:.0f}s, failures={failed}, total={total/1048576:.1f} MiB")
-    return 1 if failed else 0
+    if failed:
+        return 1
+    patch_script = ROOT / "tools" / "patch_build.py"
+    print("Applying ImpactBlur patch (tools/patch_build.py) ...", flush=True)
+    return subprocess.call([sys.executable, str(patch_script)])
 
 
 if __name__ == "__main__":
